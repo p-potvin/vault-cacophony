@@ -257,11 +257,10 @@ class RnntModel::OfflineEncoderBatcher {
                       {"encoder.offline.prompt", GGML_TYPE_F32, prompts.data(), {P, Tout, B}});
               }
 
-              ggml_backend_t gpu = model_->backend_manager().gpu_backend_handle();
-              const bool device_only = key.device_output && S == 0 &&
-                                       model_->offline_encoder_session_->params.use_gpu &&
-                                       gpu != nullptr;
+              const bool device_only =
+                  key.device_output && model_->supports_offline_device_enc();
               if (device_only) {
+                  ggml_backend_t gpu = model_->backend_manager().gpu_backend_handle();
                   for (auto& input : inputs) input.synchronous_upload = true;
                   ggml_runtime::DeviceTensor batch_dev;
                   std::vector<ggml_runtime::Session::Output> outputs = {{0, "", nullptr, 0}};
@@ -277,6 +276,8 @@ class RnntModel::OfflineEncoderBatcher {
                           "offline transducer device graph lost its batch dimension");
                   const size_t item_bytes = static_cast<size_t>(J) * out_t * sizeof(float);
                   std::vector<Result> results(static_cast<size_t>(B));
+                  std::lock_guard<std::mutex> compute_lock(
+                      model_->backend_manager().compute_mutex());
                   for (int b = 0; b < B; ++b) {
                       ggml_runtime::TensorContainer::ArenaSizes sizes;
                       sizes.temp_ctx_bytes = 64 * 1024;
@@ -1918,6 +1919,17 @@ RnntModel::infer_offline_from_mel(
     }
 }
 
+bool
+RnntModel::supports_offline_device_enc() const {
+    if (head_kind() != HeadKind::Rnnt || has_s2s_projection())
+        return false;
+    const ggml_backend_t gpu = bm_->gpu_backend_handle();
+    if (!bm_->get_params().use_gpu || gpu == nullptr)
+        return false;
+    const char* name = ggml_backend_name(gpu);
+    return name != nullptr && std::string(name).rfind("CUDA", 0) == 0;
+}
+
 void
 RnntModel::infer_offline_device(
     const float* audio, size_t n_samples, OfflineDeviceEnc& enc_out, int& T_enc,
@@ -1949,6 +1961,11 @@ RnntModel::infer_offline_device_from_mel(
         enc_out = OfflineDeviceEnc{};
         T_enc = 0;
         return;
+    }
+    if (!supports_offline_device_enc()) {
+        throw std::runtime_error(
+            "infer_offline_device_from_mel: device encoder output is not supported for this "
+            "model/backend");
     }
     ensure_offline_path();
     auto result = offline_encoder_batcher_->run(

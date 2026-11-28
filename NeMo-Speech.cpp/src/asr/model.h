@@ -228,6 +228,7 @@ class RnntModel final : public AsrModel, public RnntEngine {
         ggml_runtime::DeviceTensor tensor;
         bool valid() const { return tensor.valid(); }
     };
+    bool supports_offline_device_enc() const;
     void infer_offline(
         const float* audio, size_t n_samples, std::vector<float>& enc_out, int& T_enc,
         int prompt_index = -1);

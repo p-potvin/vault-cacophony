@@ -797,8 +797,7 @@ OfflineRunner::finalize() {
         const bool use_device_enc =
             !force_host_enc &&
             !std::getenv("NEMO_SPEECH_DEBUG_ENC") &&
-            transducer->head_kind() == HeadKind::Rnnt &&
-            transducer->backend_manager().get_params().use_gpu;
+            transducer->supports_offline_device_enc();
         for (size_t i = 0; i < segments.size(); ++i) {
             const auto [off, len] = segments[i];
             const int64_t frame_offset = seg_frame_offset(off);

@@ -454,8 +454,9 @@ RnntGreedyDecoder::step_impl(
                             blank_run_ + k, max_blank, blank_run_ + blanks_here, forced, piece,
                             t + k);
                     }
+                    if (k > 0)
+                        symbols_at_frame = 0;
                     t += k;
-                    symbols_at_frame = 0;
                     blank_run_ = 0;
                     ++stats_.emitted_tokens;
                     last_emit_frame_ = frame_offset + t;
@@ -466,6 +467,17 @@ RnntGreedyDecoder::step_impl(
                     predictor_valid_ = false;
                     if (bias_on_)
                         bias_node_ = bias_tree_.advance(bias_node_, forced);
+                    if (++symbols_at_frame >= max_sym) {
+                        if (rnnt_trace_enabled()) {
+                            std::fprintf(
+                                stderr,
+                                "[rnnt]   !! SYMBOL CAP: %d symbols emitted on frame t=%d"
+                                " (max_symbols_per_step=%d). Force-advancing to t=%d.\n",
+                                symbols_at_frame, t, max_sym, t + 1);
+                        }
+                        ++t;
+                        symbols_at_frame = 0;
+                    }
                     continue;
                 }
             }
